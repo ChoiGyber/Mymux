@@ -6,11 +6,36 @@ use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use tauri::Manager;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessWorkerConfig {
     pub name: String,
     pub model: Option<String>,
+    #[serde(default = "default_worker_provider")]
+    pub provider: String,
+    #[serde(default)]
+    pub role: String,
+}
+
+fn default_worker_provider() -> String {
+    "codex".to_owned()
+}
+
+pub fn team_root(app: &tauri::AppHandle, team_id: &str) -> Result<PathBuf, String> {
+    if team_id.is_empty()
+        || team_id.len() > 100
+        || !team_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err("Invalid team identifier".into());
+    }
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("teams")
+        .join(team_id))
 }
 
 #[tauri::command]
@@ -20,41 +45,37 @@ pub fn prepare_harness_mcp(
     cwd: String,
     workers: Vec<HarnessWorkerConfig>,
 ) -> Result<String, String> {
-    if team_id.is_empty()
-        || !team_id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-')
-    {
-        return Err("Invalid team identifier".into());
-    }
+    let root = team_root(&app, &team_id)?;
     let cwd_path = PathBuf::from(&cwd);
     if !cwd_path.is_dir() {
         return Err("Team working directory does not exist".into());
     }
-    let safe_workers: Vec<_> = workers
-        .into_iter()
-        .map(|worker| {
-            if worker.name.trim().is_empty() || worker.name.len() > 80 {
-                return Err("Invalid worker name".to_string());
+    if workers.is_empty() || workers.len() > 32 {
+        return Err("Choose between one and 32 workers".into());
+    }
+    let mut names = std::collections::HashSet::new();
+    for worker in &workers {
+        if worker.name.trim().is_empty() || worker.name.len() > 80 {
+            return Err("Invalid worker name".to_string());
+        }
+        if !names.insert(&worker.name)
+            || !matches!(worker.provider.as_str(), "claude" | "codex" | "opencode")
+            || worker.role.len() > 300
+            || (worker.provider == "opencode" && worker.model.is_none())
+        {
+            return Err("Invalid or duplicate worker profile".into());
+        }
+        if let Some(model) = &worker.model {
+            if model.is_empty()
+                || model.len() > 160
+                || !model
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "/._:-".contains(c))
+            {
+                return Err("Invalid model identifier".to_string());
             }
-            if let Some(model) = &worker.model {
-                if model.len() > 100
-                    || !model
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || "._:-".contains(c))
-                {
-                    return Err("Invalid Codex model identifier".to_string());
-                }
-            }
-            Ok(serde_json::json!({ "name": worker.name, "model": worker.model }))
-        })
-        .collect::<Result<_, _>>()?;
-    let root = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("teams")
-        .join(&team_id);
+        }
+    }
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let server = app
         .path()
@@ -65,8 +86,8 @@ pub fn prepare_harness_mcp(
         .map_err(|e| format!("Team MCP server resource is unavailable: {e}"))?;
     let config = serde_json::json!({
         "mcpServers": { "mymux_team": {
-            "command": "node",
-            "args": [server.to_string_lossy(), "--cwd", cwd_path.to_string_lossy(), "--state-dir", root.to_string_lossy(), "--workers-json", serde_json::to_string(&safe_workers).map_err(|e| e.to_string())?]
+            "command": crate::teams::executable("node").ok_or("Node.js is required for collaboration")?,
+            "args": [server.to_string_lossy(), "--cwd", cwd_path.to_string_lossy(), "--state-dir", root.to_string_lossy(), "--workers-json", serde_json::to_string(&workers).map_err(|e| e.to_string())?]
         }}
     });
     let config_path = root.join("mcp.json");

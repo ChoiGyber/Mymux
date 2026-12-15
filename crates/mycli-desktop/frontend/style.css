@@ -2144,6 +2144,31 @@ html[data-theme="light"] #toolbar-actions #btn-update:hover {
 .pane-leaf.focused {
   border-color: var(--accent);
 }
+.pane-selection-handle {
+  position: absolute;
+  top: 24px;
+  right: 8px;
+  z-index: 7;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  color: var(--text);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.pane-selection-handle[hidden] { display: none; }
+.pane-selection-handle:active { cursor: grabbing; }
+.pane-leaf.selection-drop-target,
+.session-item.selection-drop-target {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
 
 /* Session usage (ctx) badge — pinned top-right inside the pane. Shows
    "model | effort | NN%" parsed from the Claude Code statusline; text color
@@ -3666,6 +3691,14 @@ html[data-theme="light"] .xterm-viewport::-webkit-scrollbar-thumb:hover { backgr
 #browser-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 #harness-teams { display:flex; flex-direction:column; gap:4px; padding:6px 8px; border-bottom:1px solid var(--border); }
+#auto-team { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+#btn-auto-team { width: 100%; }
+#auto-team-status, #auto-team-activity { font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+#auto-team-status:not(:empty), #auto-team-roster { margin-top: 6px; white-space: pre-line; }
+#auto-team-activity { max-height: 32vh; overflow: auto; }
+#auto-team-tasks details { border-top: 1px solid var(--border); padding: 4px 0; }
+#auto-team-tasks summary { cursor: pointer; }
+#auto-team-tasks pre { margin: 4px 0; white-space: pre-wrap; user-select: text; }
 .harness-team-row { display:flex; gap:4px; }
 .harness-team-run { flex:1; text-align:left; padding:6px 8px; color:var(--text); background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); cursor:pointer; }
 .harness-team-delete { width:28px; color:var(--text-dim); background:transparent; border:0; cursor:pointer; }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-prepare-team-lead"
+description = "Enables the prepare_team_lead command without any pre-configured scope."
+commands.allow = ["prepare_team_lead"]
+
+[[permission]]
+identifier = "deny-prepare-team-lead"
+description = "Denies the prepare_team_lead command without any pre-configured scope."
+commands.deny = ["prepare_team_lead"]

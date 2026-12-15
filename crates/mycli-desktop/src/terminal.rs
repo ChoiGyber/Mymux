@@ -870,9 +870,24 @@ pub fn pty_spawn(
     rows: u16,
     session_key: Option<String>,
     label: Option<String>,
-) -> Result<u32, String> {
+    include_identity: Option<bool>,
+    team_instance: Option<String>,
+) -> Result<serde_json::Value, String> {
     let _ = state;
-    let key = session_key.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let mut key = session_key.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    // A saved team can outlive its lead. A fresh key starts a regular shell
+    // even if the daemon still has the old, exited PTY under the saved key.
+    if let Some(instance) = team_instance {
+        let reply = crate::pty_server::request("mobileList", serde_json::json!({}))?;
+        let live = reply["sessions"].as_array().is_some_and(|rows| {
+            rows.iter().any(|row| {
+                row["id"].as_str() == Some(instance.as_str()) && row["exited"] == false
+            })
+        });
+        if !live {
+            key = uuid::Uuid::new_v4().to_string();
+        }
+    }
     let response = crate::pty_server::request("spawn", serde_json::json!({
         "sessionKey": key,
         "label": label.unwrap_or_else(|| "Terminal".into()),
@@ -882,8 +897,20 @@ pub fn pty_spawn(
         "cols": cols,
         "rows": rows,
     }))?;
-    response.get("id").and_then(serde_json::Value::as_u64)
-        .map(|id| id as u32).ok_or_else(|| "PTY server did not return a session id".into())
+    let id = response
+        .get("id")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| "PTY server did not return a session id".to_owned())?;
+    if include_identity == Some(true) {
+        Ok(serde_json::json!({
+            "id": id,
+            "sessionKey": key,
+            "instance": response["mobileId"],
+            "attached": response["attached"]
+        }))
+    } else {
+        Ok(serde_json::json!(id))
+    }
 }
 
 pub(crate) fn spawn_local(

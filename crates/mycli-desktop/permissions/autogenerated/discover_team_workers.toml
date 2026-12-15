@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-discover-team-workers"
+description = "Enables the discover_team_workers command without any pre-configured scope."
+commands.allow = ["discover_team_workers"]
+
+[[permission]]
+identifier = "deny-discover-team-workers"
+description = "Denies the discover_team_workers command without any pre-configured scope."
+commands.deny = ["discover_team_workers"]

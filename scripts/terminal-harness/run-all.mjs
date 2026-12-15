@@ -33,6 +33,8 @@ const checks = [
   ["ime-busy", null],
   ["ime-busy-compose", null],
   ["focus-panes", (o) => o.split.uncaughtErrors === 0 && o.clickOtherPane.focusReportsToPty <= 2 && o.windowReturns.focusReportsToPty === 0 && o.focusedPaneStillTyped],
+  ["session-transfer", null],
+  ["auto-team", null],
   ["browser-click-e2e", null],
   ["voice-pane-button", null],
   ["voice-auto-stop", null],

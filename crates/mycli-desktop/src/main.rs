@@ -9,6 +9,7 @@ mod mobile_gateway;
 mod pty_server;
 mod session;
 mod statusline;
+mod teams;
 mod terminal;
 mod tools;
 mod update;
@@ -261,6 +262,9 @@ fn main() {
             commands::read_text_file,
             commands::write_text_file,
             commands::prepare_harness_mcp,
+            teams::discover_team_workers,
+            teams::prepare_team_lead,
+            teams::list_team_tasks,
             commands::codex_rollout_tail,
             commands::codex_reset_credits,
             commands::codex_consume_reset_credit,

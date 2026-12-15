@@ -591,6 +591,12 @@
           "markdownDescription": "Enables the delete_command command without any pre-configured scope."
         },
         {
+          "description": "Enables the discover_team_workers command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-discover-team-workers",
+          "markdownDescription": "Enables the discover_team_workers command without any pre-configured scope."
+        },
+        {
           "description": "Enables the explorer_home_dir command without any pre-configured scope.",
           "type": "string",
           "const": "allow-explorer-home-dir",
@@ -639,6 +645,12 @@
           "markdownDescription": "Enables the list_commands command without any pre-configured scope."
         },
         {
+          "description": "Enables the list_team_tasks command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-team-tasks",
+          "markdownDescription": "Enables the list_team_tasks command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_external command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-external",
@@ -661,6 +673,12 @@
           "type": "string",
           "const": "allow-prepare-harness-mcp",
           "markdownDescription": "Enables the prepare_harness_mcp command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the prepare_team_lead command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-prepare-team-lead",
+          "markdownDescription": "Enables the prepare_team_lead command without any pre-configured scope."
         },
         {
           "description": "Enables the pty_ai_process command without any pre-configured scope.",
@@ -1101,6 +1119,12 @@
           "markdownDescription": "Denies the delete_command command without any pre-configured scope."
         },
         {
+          "description": "Denies the discover_team_workers command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-discover-team-workers",
+          "markdownDescription": "Denies the discover_team_workers command without any pre-configured scope."
+        },
+        {
           "description": "Denies the explorer_home_dir command without any pre-configured scope.",
           "type": "string",
           "const": "deny-explorer-home-dir",
@@ -1149,6 +1173,12 @@
           "markdownDescription": "Denies the list_commands command without any pre-configured scope."
         },
         {
+          "description": "Denies the list_team_tasks command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-team-tasks",
+          "markdownDescription": "Denies the list_team_tasks command without any pre-configured scope."
+        },
+        {
           "description": "Denies the open_external command without any pre-configured scope.",
           "type": "string",
           "const": "deny-open-external",
@@ -1171,6 +1201,12 @@
           "type": "string",
           "const": "deny-prepare-harness-mcp",
           "markdownDescription": "Denies the prepare_harness_mcp command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the prepare_team_lead command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-prepare-team-lead",
+          "markdownDescription": "Denies the prepare_team_lead command without any pre-configured scope."
         },
         {
           "description": "Denies the pty_ai_process command without any pre-configured scope.",

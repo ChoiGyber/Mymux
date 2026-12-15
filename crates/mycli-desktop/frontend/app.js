@@ -1260,6 +1260,7 @@ async function setupListeners() {
   }
   btnAdd.addEventListener("click", () => openModal());
   document.getElementById("btn-create-team")?.addEventListener("click", createHarnessTeam);
+  document.getElementById("btn-auto-team")?.addEventListener("click", openAutoTeam);
   renderHarnessTeams();
   const cmdSearch = document.getElementById("cmd-search");
   if (cmdSearch) cmdSearch.addEventListener("input", () => renderCmdList(savedCmds));
@@ -3518,9 +3519,9 @@ async function initialPaneCwd(shell, cwd) {
   return invoke("explorer_home_dir");
 }
 
-async function createPane(parentEl, shell, args, cwd, sessionKey = null) {
+async function createPane(parentEl, shell, args, cwd, sessionKey = null, autoTeam = null) {
   const effectiveCwd = await initialPaneCwd(shell, cwd);
-  const stableSessionKey = sessionKey || crypto.randomUUID();
+  let stableSessionKey = sessionKey || crypto.randomUUID();
   const paneEl = document.createElement("div");
   paneEl.className = "pane-leaf";
   const termWrap = document.createElement("div");
@@ -3596,7 +3597,7 @@ async function createPane(parentEl, shell, args, cwd, sessionKey = null) {
   const cols = term.cols || 80;
   const rows = term.rows || 24;
 
-  const id = await invoke("pty_spawn", {
+  const spawned = await invoke("pty_spawn", {
     shell: shell || null,
     args: args || null,
     cwd: effectiveCwd,
@@ -3604,7 +3605,12 @@ async function createPane(parentEl, shell, args, cwd, sessionKey = null) {
     rows,
     sessionKey: stableSessionKey,
     label: shell === "ssh" ? "SSH" : (cwd ? baseName(cwd) : (shell || "Terminal")),
+    ...(autoTeam && { includeIdentity: true, teamInstance: autoTeam.ptyInstance || null }),
   });
+  const id = spawned.id ?? spawned;
+  stableSessionKey = spawned.sessionKey || stableSessionKey;
+  const liveTeam = autoTeam && (!autoTeam.ptyInstance ||
+    (spawned.attached && autoTeam.ptyInstance === spawned.instance));
 
   // Opened in a specific folder → name the session after that folder (shown on
   // the pane label AND in the right-side session list via sessionLabelFor →
@@ -3616,6 +3622,11 @@ async function createPane(parentEl, shell, args, cwd, sessionKey = null) {
   // last input) has a sane anchor even in a pane the user never typed in
   // (e.g. a restored session auto-replaying its command).
   terminals.set(id, { id, term, fitAddon, search: searchAddon, paneEl, commandShortcutsEl, type: shell === "ssh" ? "ssh" : "local", shell: shell || null, label: sessionLabel, cwd: effectiveCwd, sessionKey: stableSessionKey, unseen: false, marks: [], inputMark: null, lastInputAt: performance.now() });
+  if (liveTeam) {
+    const t = terminals.get(id);
+    t.autoTeam = { ...autoTeam, ptyInstance: spawned.instance };
+    t.customName = `협업 · ${sessionLabel}`;
+  }
   renderPaneCommandShortcuts(id);
 
   // A brand-new pane's final size isn't settled at spawn (flex sizing, font
@@ -3760,6 +3771,12 @@ async function createPane(parentEl, shell, args, cwd, sessionKey = null) {
   // Ctrl +/- to change terminal font size, Ctrl+0 to reset (intercept before
   // xterm/PTY so the keys don't reach the shell or zoom the WebView).
   term.attachCustomKeyEventHandler((e) => {
+    if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey &&
+        !e.isComposing && (e.key === "PageUp" || e.key === "PageDown")) {
+      e.preventDefault();
+      if (e.type === "keydown") focusAdjacentSession(id, e.key === "PageDown" ? 1 : -1);
+      return false;
+    }
     // Real keystrokes re-arm the once-per-cycle task-done notification and
     // reset the silence window so keystroke echo never counts as "work
     // output" (see the term.onData note — onData can't tell typing from
@@ -3881,7 +3898,7 @@ async function createPane(parentEl, shell, args, cwd, sessionKey = null) {
     // Per-tab broadcast (Ctrl+Shift+B): typing in any pane of a broadcasting
     // tab goes to every pane of that tab — tmux synchronize-panes.
     const tab = findTabForPane(id);
-    if (tab && tab.broadcast && tab.panes.length > 1) {
+    if (tab && tab.broadcast && tab.panes.length > 1 && !ti?.pastingDroppedSelection) {
       for (const pid of tab.panes) invoke("pty_write", { id: pid, data });
     } else {
       invoke("pty_write", { id, data });
@@ -4248,7 +4265,9 @@ async function createPane(parentEl, shell, args, cwd, sessionKey = null) {
   // needed. onSelectionChange fires on every drag step, so let it settle before
   // touching the clipboard; an empty selection (a clear) is skipped.
   let selCopyTimer = null;
+  const selectionHandle = createSelectionDragHandle(id, paneEl, term);
   term.onSelectionChange(() => {
+    selectionHandle.hidden = !term.hasSelection();
     clearTimeout(selCopyTimer);
     selCopyTimer = setTimeout(() => {
       const sel = term.getSelection();
@@ -4299,6 +4318,76 @@ async function createPane(parentEl, shell, args, cwd, sessionKey = null) {
 
   setFocusedPane(id);
   return id;
+}
+
+function createSelectionDragHandle(id, paneEl, term) {
+  const handle = makeIconButton("pane-selection-handle", ICON.drag, "다른 세션으로 드래그하여 선택한 텍스트 붙여넣기");
+  handle.tabIndex = -1;
+  handle.hidden = true;
+  paneEl.appendChild(handle);
+  // WebView native drag/drop belongs to files. Capture only this handle's
+  // pointer, leaving xterm selection and the pane rearrangement grip alone.
+  handle.addEventListener("click", (event) => event.stopPropagation());
+  handle.addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    const text = term.getSelection();
+    if (!text) return;
+    event.preventDefault();
+    const pointerId = event.pointerId;
+    handle.setPointerCapture(pointerId);
+    const controller = new AbortController();
+    const options = { capture: true, signal: controller.signal };
+    let highlighted = null;
+    const targetAt = (e) => {
+      const el = document.elementFromPoint(e.clientX, e.clientY)
+        ?.closest(".pane-leaf[data-pty-id], .session-item[data-pty-id]");
+      if (!el || !paneEl.isConnected) return null;
+      const targetId = Number(el.dataset.ptyId);
+      return targetId !== id && terminals.has(targetId) ? el : null;
+    };
+    const finish = () => {
+      controller.abort();
+      highlighted?.classList.remove("selection-drop-target");
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+    };
+    document.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== pointerId) return;
+      if (!(e.buttons & 1)) { finish(); return; }
+      const target = targetAt(e);
+      if (target === highlighted) return;
+      highlighted?.classList.remove("selection-drop-target");
+      highlighted = target;
+      highlighted?.classList.add("selection-drop-target");
+    }, options);
+    document.addEventListener("pointerup", (e) => {
+      if (e.pointerId !== pointerId) return;
+      const el = targetAt(e);
+      finish();
+      if (!el) return;
+      const target = terminals.get(Number(el.dataset.ptyId));
+      focusSession(target.id);
+      armNotifyCycle(target.id);
+      // xterm emits onData synchronously and applies the target's paste mode.
+      // A drop is explicitly addressed even when keyboard broadcast is on.
+      target.pastingDroppedSelection = true;
+      try { target.term.paste(text); }
+      finally { target.pastingDroppedSelection = false; }
+    }, options);
+    const cancelPointer = (e) => { if (e.pointerId === pointerId) finish(); };
+    document.addEventListener("pointercancel", cancelPointer, options);
+    // Chromium can lose capture while the button is still down as a zoomed
+    // pane refits. Document listeners still receive the move and release.
+    // A new press ends a drag whose release happened outside the window.
+    document.addEventListener("pointerdown", cancelPointer, options);
+    window.addEventListener("blur", finish, { signal: controller.signal });
+    window.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      finish();
+    }, options);
+  });
+  return handle;
 }
 
 // Where the IME preview (and the native candidate window, which tracks the
@@ -4627,6 +4716,7 @@ function setFocusedPane(ptyId) {
   activeTermId = ptyId;
   document.querySelectorAll(".pane-leaf").forEach((el) => el.classList.remove("focused"));
   const t = terminals.get(ptyId);
+  showAutoTeam(t?.autoTeam);
   if (t) {
     t.lastPtyActivityAt = performance.now();
     t.nextReadAt = 0;
@@ -6604,7 +6694,8 @@ const SHORTCUTS = [
     ["Ctrl+Tab", "Next pane / 다음 패인"],
     ["Ctrl+Shift+Tab", "Previous pane / 이전 패인"],
     ["Alt + ← ↑ ↓ →", "Move focus between panes / 패인 간 이동"],
-    ["Ctrl+PageUp / PageDown", "Switch sessions / tabs / 세션(탭) 전환"],
+    ["Ctrl+PageUp / PageDown", "Previous / next tab / 이전·다음 탭 이동"],
+    ["Ctrl+Shift+PageUp / PageDown", "Previous / next session across all tabs / 전체 탭에서 이전·다음 세션 이동"],
     ["Ctrl+Shift+Z", "Zoom / restore pane / 패인 최대화"],
     ["Ctrl + `", "Focus terminal / 터미널 포커스"],
   ]],
@@ -6661,7 +6752,7 @@ function getDefaultShellId() {
   return undefined;
 }
 
-async function spawnTerminal(shell, cwd, sessionKey = null) {
+async function spawnTerminal(shell, cwd, sessionKey = null, program = null) {
   terminalWelcome.style.display = "none";
 
   const tabIdx = tabCounter++;
@@ -6674,11 +6765,10 @@ async function spawnTerminal(shell, cwd, sessionKey = null) {
   tabEl.appendChild(rootContainer);
   terminalContainer.appendChild(tabEl);
 
-  const label = cwd ? baseName(cwd) : (shell || "Terminal");
-
   try {
     const launch = shell !== undefined ? shell : getDefaultShellId();
-    const ptyId = await createPane(rootContainer, launch, null, cwd, sessionKey);
+    const ptyId = await createPane(rootContainer, program?.command || launch, program?.args || null, cwd, sessionKey, program?.autoTeam);
+    const label = terminals.get(ptyId)?.customName || (cwd ? baseName(cwd) : (shell || "Terminal"));
     tabs.set(tabIdx, {
       el: tabEl,
       rootEl: rootContainer,
@@ -6687,7 +6777,9 @@ async function spawnTerminal(shell, cwd, sessionKey = null) {
       session: { kind: "local", shell: shell || null, cwd: terminals.get(ptyId)?.cwd || cwd || null },
     });
     const ti0 = terminals.get(ptyId);
-    if (ti0) ti0.session = { kind: "local", shell: shell || null, cwd: ti0.cwd || cwd || null };
+    if (ti0) {
+      ti0.session = { kind: "local", shell: shell || null, cwd: ti0.cwd || cwd || null };
+    }
     addTab(tabIdx, label);
     switchToTab(tabIdx);
     refreshSessionList();
@@ -9229,11 +9321,26 @@ async function nativeNavigate(input) {
 // ── Session persistence + close prompt ──
 // Serialize a tab's pane layout (DOM tree) into a saveable structure.
 // A leaf → { leaf: <pane session> }; a split container → { dir, children: [...] }.
+function saveTeamSession(entry, pane) {
+  if (pane?.autoTeam) {
+    entry.lastCmd = null;
+    if (pane.autoTeam.ptyInstance) entry.autoTeam = pane.autoTeam;
+  }
+  return entry;
+}
+
+function savedTeamForReattach(session) {
+  const team = session.autoTeam;
+  return team?.lead === "claude" && typeof team.ptyInstance === "string" && team.ptyInstance &&
+    typeof team.teamId === "string" && Array.isArray(team.workers) && Array.isArray(team.warnings)
+    ? team : null;
+}
+
 function serializePane(el) {
   if (el.classList && el.classList.contains("pane-leaf")) {
     const id = Number(el.dataset.ptyId);
     const t = terminals.get(id);
-    return { leaf: { ...(t && t.session ? t.session : { kind: "local", shell: null, cwd: null }), sessionKey: t?.sessionKey || null } };
+    return { leaf: saveTeamSession({ ...(t && t.session ? t.session : { kind: "local", shell: null, cwd: null }), sessionKey: t?.sessionKey || null }, t) };
   }
   const dir = el.classList && el.classList.contains("vertical") ? "vertical" : "horizontal";
   const children = [...el.children]
@@ -9247,7 +9354,8 @@ function collectSession() {
   for (const [, tab] of tabs) {
     if (tab.panes && tab.panes.length > 1 && tab.rootEl) {
       // Multi-pane tab → persist the full split layout (tree).
-      arr.push({ label: tab.label, tree: serializePane(tab.rootEl) });
+      const teamNamed = tab.label?.startsWith("협업 · ") && tab.panes.some(id => terminals.get(id)?.autoTeam);
+      arr.push({ label: tab.label, tree: serializePane(tab.rootEl), ...(teamNamed && { teamNamed: true }) });
     } else if (tab.session) {
       // Single-pane tab → flat entry (backward-compatible with v1). Pull the
       // live pane's remembered command (tab.session is a separate object that
@@ -9262,7 +9370,7 @@ function collectSession() {
         (t0 && t0.session && t0.session.activeMemoId) || tab.session.activeMemoId || null;
       const entry = { ...tab.session, lastCmd, memos, activeMemoId, label: tab.label, sessionKey: t0?.sessionKey || tab.session.sessionKey || null };
       delete entry.memo; // migrated into `memos`; do not keep writing the old shape
-      arr.push(entry);
+      arr.push(saveTeamSession(entry, t0));
     }
   }
   return { version: 2, tabs: arr };
@@ -9308,14 +9416,16 @@ async function buildPaneNode(parentEl, node) {
         );
       }
     } else {
-      const id = await createPane(parentEl, s.shell || getDefaultShellId(), null, s.cwd || undefined, s.sessionKey);
+      const team = savedTeamForReattach(s);
+      const id = await createPane(parentEl, s.shell || getDefaultShellId(), null, s.cwd || undefined,
+        s.autoTeam && !team ? null : s.sessionKey, team);
       const t = terminals.get(id);
       if (t) {
         t.session = {
           kind: "local",
           shell: s.shell || null,
           cwd: t.cwd || s.cwd || null,
-          lastCmd: s.lastCmd || null,
+          lastCmd: s.autoTeam ? null : s.lastCmd || null,
           memos: normalizeMemos(s),
           activeMemoId: s.activeMemoId || null,
         };
@@ -9359,7 +9469,8 @@ async function restoreTabFromTree(tabData) {
     tabEl.remove();
     return;
   }
-  const label = tabData.label || "Terminal";
+  const teamEnded = tabData.teamNamed && !paneIds.some(id => terminals.get(id)?.autoTeam);
+  const label = teamEnded ? sessionLabelFor(terminals.get(paneIds[0])) : tabData.label || "Terminal";
   tabs.set(tabIdx, {
     el: tabEl,
     rootEl,
@@ -9419,9 +9530,11 @@ async function restoreSession() {
           pwSessions.push(s); // password auth → prompt below
         }
       } else {
-        const pid = await spawnTerminal(s.shell || undefined, s.cwd || undefined, s.sessionKey || null);
+        const team = savedTeamForReattach(s);
+        const pid = await spawnTerminal(s.shell || undefined, s.cwd || undefined,
+          s.autoTeam && !team ? null : s.sessionKey || null, team ? { autoTeam: team } : null);
         const t = pid != null ? terminals.get(pid) : null;
-        if (t && t.session && s.lastCmd) t.session.lastCmd = s.lastCmd;
+        if (t && t.session && s.lastCmd && !s.autoTeam) t.session.lastCmd = s.lastCmd;
         const restoredMemos = normalizeMemos(s);
         if (t && t.session && restoredMemos.length) {
           t.session.memos = restoredMemos;
@@ -9902,6 +10015,7 @@ function closeTab(tabIdx) {
     activeTabIdx = null;
     activeTermId = null;
     focusedPaneId = null;
+    showAutoTeam(null);
     terminalWelcome.style.display = "";
   }
   refreshSessionList();
@@ -11572,10 +11686,23 @@ function setupAgentActivity() {
   setInterval(pollAgentActivity, AGENT_POLL_MS);
 }
 
+function focusAdjacentSession(currentId, direction) {
+  // Follow the same group and pane order as the Sessions sidebar.
+  const ids = Array.from(tabs.values()).flatMap(tab => tab.panes.filter(id => terminals.has(id)));
+  const index = ids.indexOf(currentId);
+  if (index < 0 || ids.length < 2) return;
+  const nextId = ids[(index + direction + ids.length) % ids.length];
+  focusSession(nextId);
+}
+
 // Click a session → switch to its tab (if needed) and move the cursor to it.
 function focusSession(ptyId) {
   const tab = findTabForPane(ptyId);
   if (!tab) return;
+  if (zoomedPaneId != null && zoomedPaneId !== ptyId) {
+    clearPaneZoom();
+    requestAnimationFrame(() => refitAllPanes());
+  }
   if (activeTabIdx !== tab.tabIdx) {
     focusedPaneId = ptyId; // switchToTab will honor this when focusing
     switchToTab(tab.tabIdx);
@@ -12215,6 +12342,99 @@ function setPaneAiMode(t, active) {
 }
 
 const HARNESS_TEAMS_KEY = "mymux.harnessTeams.v1";
+let teamMonitor = null;
+
+async function openAutoTeam() {
+  const button = document.getElementById("btn-auto-team");
+  const status = document.getElementById("auto-team-status");
+  if (button.disabled) return;
+  const source = terminals.get(focusedPaneId);
+  if (isRemotePane(source)) {
+    status.textContent = "협업할 로컬 프로젝트의 터미널을 선택하세요.";
+    return;
+  }
+  button.disabled = true;
+  status.textContent = "사용 가능한 CLI와 모델을 확인하는 중…";
+  try {
+    const cwd = source?.cwd || await invoke("explorer_home_dir");
+    const { lead, workers, warnings } = await invoke("discover_team_workers", { cwd });
+    if (lead !== "claude" || !workers?.length) {
+      status.textContent = ["Claude Code 리더와 사용 가능한 작업자가 필요합니다.", ...(warnings || [])].join("\n");
+      return;
+    }
+    const teamId = crypto.randomUUID();
+    const launcher = await invoke("prepare_team_lead", { teamId, cwd, workers, lead });
+    if (browserTabActive) setBrowserView(false);
+    if (viewerActive) setViewerView(false);
+    // The generated path is one PTY argument, even for directories containing
+    // spaces or shell metacharacters. User requests go to the interactive lead.
+    const id = await spawnTerminal(undefined, cwd, null, {
+      command: "node", args: [launcher],
+      autoTeam: { teamId, workers, lead, warnings: warnings || [] },
+    });
+    status.textContent = id == null ? "협업 터미널을 열 수 없습니다." : "";
+  } catch (error) {
+    status.textContent = `협업 세션을 열 수 없습니다. ${error}`;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function showAutoTeam(team) {
+  if (teamMonitor?.team === team || (!teamMonitor && !team)) return;
+  if (teamMonitor) clearTimeout(teamMonitor.timer);
+  const panel = document.getElementById("auto-team-activity");
+  const tasks = document.getElementById("auto-team-tasks");
+  tasks.replaceChildren();
+  panel.hidden = !team;
+  teamMonitor = null;
+  if (!team) return;
+  const monitor = { team, timer: null };
+  teamMonitor = monitor;
+  const roster = document.getElementById("auto-team-roster");
+  roster.textContent = [
+    "Claude Code 터미널에 요청을 입력하세요.",
+    ...team.workers.map(w => [w.name, w.model, w.role].filter(Boolean).join(" · ")),
+    ...team.warnings,
+  ].join("\n");
+  const poll = async () => {
+    try {
+      const rows = await invoke("list_team_tasks", { teamId: team.teamId });
+      if (teamMonitor !== monitor) return;
+      renderTeamTasks(tasks, rows);
+    } catch (error) {
+      if (teamMonitor === monitor) tasks.textContent = `진행 상태 조회 실패 · ${error}`;
+    }
+    if (teamMonitor === monitor) monitor.timer = setTimeout(poll, 2000);
+  };
+  poll();
+}
+
+function renderTeamTasks(host, rows) {
+  const labels = { running: "작업 중", completed: "완료", failed: "실패" };
+  if (!rows.length) {
+    host.textContent = "배정된 작업이 없습니다.";
+    return;
+  }
+  const previous = new Map([...host.children].map(item => [item.dataset.taskId, item]));
+  if (!previous.size) host.replaceChildren();
+  for (const task of rows) {
+    let item = previous.get(task.id);
+    if (!item) {
+      item = document.createElement("details");
+      item.dataset.taskId = task.id;
+      item.append(document.createElement("summary"), document.createElement("pre"));
+      host.appendChild(item);
+    }
+    previous.delete(task.id);
+    const summary = `${task.worker} · ${labels[task.status] || task.status}`;
+    const transcript = [task.prompt, task.output, task.diagnostics].filter(Boolean).join("\n\n");
+    if (item.firstChild.textContent !== summary) item.firstChild.textContent = summary;
+    if (item.lastChild.textContent !== transcript) item.lastChild.textContent = transcript;
+  }
+  for (const stale of previous.values()) stale.remove();
+}
+
 function readHarnessTeams() {
   try {
     const value = JSON.parse(localStorage.getItem(HARNESS_TEAMS_KEY) || "[]");

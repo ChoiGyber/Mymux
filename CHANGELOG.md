@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.3.17 - 2026-12-15
+
+### Added
+
+- Start an opt-in collaboration session from Saved Commands. Claude Code coordinates Codex and available OpenCode Qwen and DeepSeek Free workers in the selected local project. The panel shows each assignment, status and result.
+- Press Ctrl+Shift+PageUp or Ctrl+Shift+PageDown in a terminal to cycle through sessions across tabs.
+- Drag the handle on selected terminal text onto another pane or a Sessions list entry to paste into that session. Selection still copies automatically.
+
 ## v0.3.16 - 2026-11-26
 
 ### Fixed

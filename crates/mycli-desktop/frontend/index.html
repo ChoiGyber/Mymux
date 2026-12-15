@@ -221,6 +221,14 @@
           <label class="cmd-suggest-toggle" title="Off: typed commands are no longer recorded and history stops appearing in the autocomplete popup (stored history is kept)"><input type="checkbox" id="cmd-history-toggle" /> 🕘 Command history suggestions</label>
           <label class="cmd-suggest-toggle" title="Off: the saved commands below are left out of the autocomplete popup (the list here stays clickable)"><input type="checkbox" id="cmd-saved-toggle" /> 📌 Saved command suggestions</label>
         </div>
+        <div id="auto-team">
+          <button id="btn-auto-team" class="harness-team-run" type="button" title="현재 작업 폴더에서 AI 협업 세션 열기">협업 세션 열기</button>
+          <div id="auto-team-status" role="status"></div>
+          <div id="auto-team-activity" hidden>
+            <div id="auto-team-roster"></div>
+            <div id="auto-team-tasks" aria-label="작업자별 진행 상태"></div>
+          </div>
+        </div>
         <div id="harness-teams" aria-label="Saved harness teams"></div>
         <ul id="command-list"></ul>
         <div id="empty-state" class="hidden">
