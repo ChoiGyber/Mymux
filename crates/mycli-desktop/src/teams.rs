@@ -101,6 +101,33 @@ fn add_catalog_workers(out: &mut TeamDiscovery, catalog: &str) {
     }
 }
 
+// Claude Code workers, one per model alias, so the lead can match the model
+// to the task. The aliases follow the latest model of each family, so this
+// list does not need a release when a new model ships. Other models can be
+// used through a saved `claude --model <id>` command in a named team.
+fn claude_workers() -> Vec<HarnessWorkerConfig> {
+    vec![
+        profile(
+            "Claude Opus",
+            "claude",
+            Some("opus"),
+            "Architecture, complex reasoning and independent design review.",
+        ),
+        profile(
+            "Claude Sonnet",
+            "claude",
+            Some("sonnet"),
+            "Implementation, focused fixes and refactoring.",
+        ),
+        profile(
+            "Claude Haiku",
+            "claude",
+            Some("haiku"),
+            "Fast repository exploration, summaries and small mechanical edits.",
+        ),
+    ]
+}
+
 #[tauri::command]
 pub async fn discover_team_workers(cwd: Option<String>) -> Result<TeamDiscovery, String> {
     if executable("node").is_none() {
@@ -117,12 +144,7 @@ pub async fn discover_team_workers(cwd: Option<String>) -> Result<TeamDiscovery,
     if !claude {
         return Ok(out);
     }
-    out.workers.push(profile(
-        "Claude Code",
-        "claude",
-        None,
-        "Architecture, complex reasoning and independent design review.",
-    ));
+    out.workers.extend(claude_workers());
     if codex {
         out.workers.push(profile(
             "Codex",
@@ -255,5 +277,16 @@ mod tests {
         out.workers.clear();
         add_catalog_workers(&mut out, "vendor/deepseek\nvendor/qwen\n");
         assert!(out.workers.is_empty());
+    }
+
+    #[test]
+    fn claude_workers_cover_several_models_with_unique_names() {
+        let workers = claude_workers();
+        let models: Vec<_> = workers.iter().map(|w| w.model.as_deref()).collect();
+        assert_eq!(models, [Some("opus"), Some("sonnet"), Some("haiku")]);
+        assert!(workers.iter().all(|w| w.provider == "claude"));
+        let mut names: Vec<_> = workers.iter().map(|w| w.name.as_str()).collect();
+        names.dedup();
+        assert_eq!(names.len(), workers.len());
     }
 }

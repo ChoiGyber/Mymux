@@ -30,7 +30,10 @@ async function persist(task) {
 }
 const adapters = {
   codex: { packageName: "@openai/codex", args: ["exec", "--sandbox", "workspace-write", "--skip-git-repo-check"] },
-  claude: { packageName: "@anthropic-ai/claude-code", args: ["-p", "--output-format", "json"] },
+  // acceptEdits lets a Claude worker edit files in the shared workspace, like
+  // Codex's workspace-write sandbox; shell commands still need approval and
+  // are refused in print mode.
+  claude: { packageName: "@anthropic-ai/claude-code", args: ["-p", "--output-format", "json", "--permission-mode", "acceptEdits"] },
   opencode: { packageName: "opencode-ai", args: ["run", "--format", "json"] },
 };
 

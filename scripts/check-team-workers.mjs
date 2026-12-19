@@ -70,7 +70,7 @@ if (input.includes("WAIT_FOR_CANCEL")) {
     assert.deepEqual((await tool("list_workers")).map(w => w.provider), Object.keys(providers));
     const argsFor = {
       codex: ["exec", "--sandbox", "workspace-write", "--skip-git-repo-check", "--model", "test-model", "-"],
-      claude: ["-p", "--output-format", "json", "--model", "test-model"],
+      claude: ["-p", "--output-format", "json", "--permission-mode", "acceptEdits", "--model", "test-model"],
       opencode: ["run", "--format", "json", "--model", "mock/model-free"],
     };
     const collect = async taskId => (await tool("collect_results", { taskIds: [taskId], waitMs: 3000 }))[0];

@@ -106,6 +106,10 @@ let draggingPaneId = null;
 let tabCounter = 0;
 let browserTabActive = false;
 let browserTogglePending = false;
+// The in-app browser is switched off as a product decision: no Browser tab,
+// no 🌐 toolbar button, no palette entry, and web links open in the OS
+// default browser. The code stays so the feature can be turned back on here.
+const BROWSER_FEATURE = false;
 let cdpWs = null;
 let cdpMsgId = 0;
 let lastFrameMeta = null;
@@ -1261,6 +1265,7 @@ async function setupListeners() {
   btnAdd.addEventListener("click", () => openModal());
   document.getElementById("btn-create-team")?.addEventListener("click", createHarnessTeam);
   document.getElementById("btn-auto-team")?.addEventListener("click", openAutoTeam);
+  initHarnessTeamModal();
   renderHarnessTeams();
   const cmdSearch = document.getElementById("cmd-search");
   if (cmdSearch) cmdSearch.addEventListener("input", () => renderCmdList(savedCmds));
@@ -2577,6 +2582,10 @@ function onViewerLinkClick(e) {
 
 // Open a web URL in the system browser, outside Mymux's UI process.
 function openInExternalBrowser(url) {
+  if (!BROWSER_FEATURE) {
+    invoke("open_external", { path: url }).catch((e) => toast(String(e), true));
+    return;
+  }
   if (!browserEnabled()) {
     try { localStorage.setItem("mymux.browserEnabled", "true"); } catch {}
     applyBrowserEnabled();
@@ -6407,7 +6416,8 @@ function handleTerminalLink(event, uri) {
 function openLinkFromTerminal(uri, isLogin = false) {
   if (!/^https?:\/\//i.test(uri)) return;
   openInExternalBrowser(uri);
-  toast(isLogin ? "로그인 링크를 Mymux 브라우저에서 엽니다." : "Mymux 브라우저에서 링크를 엽니다.");
+  const where = BROWSER_FEATURE ? "Mymux 브라우저" : "기본 브라우저";
+  toast(isLogin ? `로그인 링크를 ${where}에서 엽니다.` : `${where}에서 링크를 엽니다.`);
 }
 
 function browserProfileImported() {
@@ -6604,7 +6614,7 @@ function commandPaletteActions() {
     { name: "Select current command line / 현재 명령줄 전체 선택", hint: "Ctrl+A", run: () => selectCurrentInput(focusedPaneId) },
     { name: "Clear AI draft / AI 입력 전체 지우기", hint: "Ctrl+Shift+Backspace", run: () => clearAiComposer(focusedPaneId) },
     { name: "New SSH connection / SSH 연결", hint: "", run: () => openSshModal() },
-    { name: "Toggle browser panel / 브라우저 패널", hint: "", run: () => toggleBrowserEnabled() },
+    ...(BROWSER_FEATURE ? [{ name: "Toggle browser panel / 브라우저 패널", hint: "", run: () => toggleBrowserEnabled() }] : []),
     { name: "Toggle light / dark theme / 테마 전환", hint: "", run: () => setTheme(currentThemeMode() === "dark" ? "light" : "dark") },
     { name: "Increase font size / 글자 크게", hint: "Ctrl +", run: () => adjustTerminalFontSize(1) },
     { name: "Decrease font size / 글자 작게", hint: "Ctrl -", run: () => adjustTerminalFontSize(-1) },
@@ -8263,6 +8273,7 @@ async function doSshConnect(opts) {
 
 // ── Browser (Playwright/CDP) tab ──
 function browserEnabled() {
+  if (!BROWSER_FEATURE) return false;
   try { return localStorage.getItem("mymux.browserEnabled") !== "false"; } catch { return true; }
 }
 function applyBrowserEnabled() {
@@ -8270,13 +8281,18 @@ function applyBrowserEnabled() {
   const tab = document.getElementById("browser-tab");
   if (tab) tab.style.display = on ? "" : "none";
   const btn = document.getElementById("btn-toggle-browser");
-  if (btn) { btn.classList.toggle("active", on); btn.title = on && browserTabActive ? "Turn off browser" : "Open browser"; }
+  if (btn) {
+    btn.style.display = BROWSER_FEATURE ? "" : "none";
+    btn.classList.toggle("active", on);
+    btn.title = on && browserTabActive ? "Turn off browser" : "Open browser";
+  }
   if (!on) {
     // Leave the browser panel if open. External pages live in a separate OS window.
     if (browserTabActive) setBrowserView(false);
   }
 }
 function toggleBrowserEnabled() {
+  if (!BROWSER_FEATURE) return;
   if (browserTogglePending) return;
   browserTogglePending = true;
   if (!browserEnabled() || !browserTabActive) {
@@ -12467,32 +12483,110 @@ function renderHarnessTeams() {
     host.appendChild(row);
   }
 }
+const isClaudeCommand = (cmd) => /\bclaude(?:\.exe)?\b/i.test(cmd.command || "");
+const isCodexCommand = (cmd) => /\bcodex(?:\.exe)?\b/i.test(cmd.command || "");
+const isTeamWorkerCommand = (cmd) => isClaudeCommand(cmd) || isCodexCommand(cmd);
+function commandModel(command) {
+  const match = String(command || "").match(/(?:--model(?:=|\s+))(?:"([^"]+)"|'([^']+)'|([^\s]+))/i);
+  return match ? (match[1] || match[2] || match[3]) : null;
+}
+
+// A form instead of two window.prompt() dialogs: the user picks the lead and
+// workers from their saved commands rather than typing names from memory.
 function createHarnessTeam() {
-  if (!savedCmds.length) { toast("Save Claude and collaborator CLI commands first.", true); return; }
-  const name = window.prompt("Name this team (for example, Mymux team):")?.trim();
-  if (!name) return;
-  const options = savedCmds.map((cmd) => `${cmd.name} [${cmd.command}]`).join("\n");
-  const chosen = window.prompt(`Enter the saved command names in launch order, separated by commas. Start with Claude Code.\n\n${options}`, "Claude Code, Codex");
-  if (chosen == null) return;
-  const names = chosen.split(",").map((part) => part.trim().toLocaleLowerCase()).filter(Boolean);
-  const commands = names.map((value) => savedCmds.find((cmd) => cmd.name.trim().toLocaleLowerCase() === value || (cmd.alias || "").trim().toLocaleLowerCase() === value)).filter(Boolean);
-  if (commands.length < 2 || commands.length !== names.length) {
-    toast("Choose at least two saved commands by name or alias.", true); return;
+  const modal = document.getElementById("team-modal");
+  const nameInput = document.getElementById("team-name");
+  const leadSelect = document.getElementById("team-lead");
+  const workerHost = document.getElementById("team-workers");
+  if (!modal || !nameInput || !leadSelect || !workerHost) return;
+  nameInput.value = "";
+  showTeamModalError("");
+
+  leadSelect.replaceChildren();
+  const leads = savedCmds.filter(isClaudeCommand);
+  for (const cmd of leads) {
+    const option = document.createElement("option");
+    option.value = cmd.id;
+    option.textContent = `${cmd.name} — ${cmd.command}`;
+    leadSelect.appendChild(option);
   }
-  if (!/\bclaude(?:\.exe)?\b/i.test(commands[0].command)) {
-    toast("The first team command must launch Claude Code as team lead.", true); return;
+  if (!leads.length) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "저장된 Claude Code 명령이 없습니다";
+    leadSelect.appendChild(option);
   }
-  if (!commands.slice(1).some((cmd) => /\bcodex(?:\.exe)?\b/i.test(cmd.command))) {
-    toast("Add at least one saved Codex CLI command as a team worker.", true); return;
+  leadSelect.disabled = !leads.length;
+
+  workerHost.replaceChildren();
+  const workers = savedCmds.filter(isTeamWorkerCommand);
+  for (const cmd of workers) {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = cmd.id;
+    box.checked = false;
+    const name = document.createElement("span");
+    const model = commandModel(cmd.command);
+    name.textContent = `${cmd.name} · ${isCodexCommand(cmd) ? "Codex" : "Claude Code"}${model ? " " + model : ""}`;
+    const detail = document.createElement("small");
+    detail.textContent = cmd.command;
+    detail.title = cmd.command;
+    label.append(box, name, detail);
+    workerHost.appendChild(label);
   }
+  if (!workers.length) {
+    const empty = document.createElement("div");
+    empty.className = "team-worker-empty";
+    empty.textContent = "저장된 Claude Code·Codex 명령이 없습니다.";
+    workerHost.appendChild(empty);
+  }
+  if (!leads.length) {
+    showTeamModalError("Commands 패널의 + 버튼으로 claude 명령을 먼저 저장하세요. 작업자는 claude --model sonnet 처럼 모델을 지정한 명령이나 codex 명령입니다. 저장한 명령 없이 바로 시작하려면 ‘팀 세션 열기’를 사용합니다.");
+  }
+  modal.classList.remove("hidden");
+  nameInput.focus();
+}
+
+function closeHarnessTeamModal() {
+  document.getElementById("team-modal")?.classList.add("hidden");
+}
+
+function showTeamModalError(message) {
+  const el = document.getElementById("team-error");
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle("hidden", !message);
+}
+
+function saveHarnessTeamFromModal() {
+  const name = document.getElementById("team-name").value.trim();
+  const leadId = document.getElementById("team-lead").value;
+  const workerIds = [...document.querySelectorAll("#team-workers input:checked")].map((box) => box.value);
+  if (!name) { showTeamModalError("팀 이름을 입력하세요."); return; }
+  if (!leadId) { showTeamModalError("리더로 쓸 Claude Code 명령을 먼저 저장하세요."); return; }
+  if (!workerIds.length) { showTeamModalError("작업자로 쓸 명령을 하나 이상 고르세요."); return; }
   const teams = readHarnessTeams();
   if (teams.some((team) => team.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
-    toast("A team with that name already exists.", true); return;
+    showTeamModalError("같은 이름의 팀이 이미 있습니다."); return;
   }
-  teams.push({ id: crypto.randomUUID(), name, commandIds: commands.map((cmd) => cmd.id) });
+  teams.push({ id: crypto.randomUUID(), name, commandIds: [leadId, ...workerIds] });
   localStorage.setItem(HARNESS_TEAMS_KEY, JSON.stringify(teams));
   renderHarnessTeams();
-  toast(`Saved team: ${name}`);
+  closeHarnessTeamModal();
+  toast(`팀을 저장했습니다: ${name} · 이름 버튼을 누르면 실행합니다.`);
+}
+
+function initHarnessTeamModal() {
+  const modal = document.getElementById("team-modal");
+  if (!modal) return;
+  document.getElementById("team-cancel")?.addEventListener("click", closeHarnessTeamModal);
+  document.getElementById("team-confirm")?.addEventListener("click", saveHarnessTeamFromModal);
+  modal.addEventListener("mousedown", (e) => { if (e.target === modal) closeHarnessTeamModal(); });
+  modal.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeHarnessTeamModal(); }
+    else if (e.key === "Enter" && e.target.id === "team-name" && !e.isComposing) { e.preventDefault(); saveHarnessTeamFromModal(); }
+  });
 }
 function quoteHarnessArg(value, shellKind) {
   const text = String(value);
@@ -12509,11 +12603,14 @@ async function launchHarnessTeam(team) {
   const commands = team.commandIds.map((id) => savedCmds.find((cmd) => cmd.id === id)).filter(Boolean);
   if (commands.length !== team.commandIds.length) { toast("A saved team command is missing. Edit the team after restoring its saved commands.", true); return; }
   if (commands.length < 2 || !/\bclaude(?:\.exe)?\b/i.test(commands[0].command)) { toast("Team lead command must be Claude Code and include at least one worker.", true); return; }
-  const workers = commands.slice(1).filter((cmd) => /\bcodex(?:\.exe)?\b/i.test(cmd.command)).map((cmd) => {
-    const match = cmd.command.match(/(?:--model(?:=|\s+))(?:"([^"]+)"|'([^']+)'|([^\s]+))/i);
-    return { name: cmd.name, model: match ? (match[1] || match[2] || match[3]) : null };
-  });
-  if (!workers.length) { toast("Automatic dispatch currently needs at least one saved Codex CLI command in this team.", true); return; }
+  // A worker is either Claude Code or Codex; each keeps the --model from its
+  // saved command, so one team can mix e.g. Claude Opus, Claude Haiku and Codex.
+  const workers = commands.slice(1).filter(isTeamWorkerCommand).map((cmd) => ({
+    name: cmd.name,
+    provider: isCodexCommand(cmd) ? "codex" : "claude",
+    model: commandModel(cmd.command),
+  }));
+  if (!workers.length) { toast("이 팀에는 작업자로 쓸 Claude Code 또는 Codex 명령이 없습니다.", true); return; }
   if (browserTabActive) setBrowserView(false);
   if (viewerActive) setViewerView(false);
 
@@ -12537,7 +12634,7 @@ async function launchHarnessTeam(team) {
   const shellKind = paneShellKind(terminals.get(leadId));
   const command = teamLeadCommand(commands[0].command, configPath, shellKind);
   sendCommandWhenReady(leadId, command, { ...commands[0], favoriteTarget: "ai", favorite_target: "ai" });
-  toast(`Launched ${team.name}; Claude Code is ready to coordinate ${workers.length} Codex worker(s).`, false);
+  toast(`${team.name} 팀을 열었습니다. Claude Code 리더가 작업자 ${workers.length}명에게 일을 나눕니다.`, false);
 }
 
 function renderCmdList(cmds) {

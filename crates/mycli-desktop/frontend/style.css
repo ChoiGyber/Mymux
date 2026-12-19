@@ -2677,8 +2677,18 @@ html[data-theme="dark"] .pane-command-shortcut {
   overflow: hidden;
   transition: width 0.2s;
 }
-#session-panel.collapsed {
-  display: none;
+/* Collapsed = a 34px rail that keeps only the expand button, mirroring the
+   left sidebar. Hiding the whole panel left no way back except the toolbar's
+   "Sessions" button, which users did not find. The rail is part of the flex
+   row (not absolutely positioned), so it never covers terminal content. */
+#session-panel.collapsed { width: 34px; }
+#session-panel.collapsed > :not(#session-header),
+#session-panel.collapsed #sessions-drag-handle,
+#session-panel.collapsed #btn-detach-sessions { display: none; }
+#session-panel.collapsed #session-header {
+  justify-content: center;
+  padding: 8px 0;
+  border-bottom: 0;
 }
 /* Drag handle on the panel's left edge to resize its width. */
 #session-resizer {
@@ -3691,8 +3701,46 @@ html[data-theme="light"] .xterm-viewport::-webkit-scrollbar-thumb:hover { backgr
 #browser-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 #harness-teams { display:flex; flex-direction:column; gap:4px; padding:6px 8px; border-bottom:1px solid var(--border); }
+#harness-teams:empty { display: none; }
 #auto-team { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.auto-team-title { margin-bottom: 5px; font-size: 11px; font-weight: 600; color: var(--text-dim); }
 #btn-auto-team { width: 100%; }
+#auto-team-help { margin-top: 5px; font-size: 12px; line-height: 1.5; color: var(--text-dim); }
+#auto-team-help summary { cursor: pointer; user-select: none; }
+#auto-team-help summary:hover { color: var(--text); }
+#auto-team-help ol { margin: 4px 0 4px 18px; padding: 0; }
+#auto-team-help li { margin-bottom: 3px; }
+#auto-team-help p { margin: 4px 0; overflow-wrap: anywhere; }
+#auto-team-help b { color: var(--text); font-weight: 600; }
+#auto-team-help code { font-size: 11px; }
+.auto-team-secondary {
+  width: 100%; margin-top: 5px; padding: 4px 8px;
+  color: var(--text-dim); background: transparent;
+  border: 1px dashed var(--border); border-radius: var(--radius);
+  font-size: 12px; text-align: left; cursor: pointer;
+}
+.auto-team-secondary:hover { color: var(--text); border-color: var(--accent); }
+#team-modal {
+  position: fixed; inset: 0; z-index: 2000;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+#team-modal.hidden { display: none; }
+#team-modal .team-modal-label { display: block; margin: 10px 0 4px; font-size: 12px; color: var(--text); }
+#team-modal input[type="text"] { margin-bottom: 0; }
+#team-modal select {
+  width: 100%; padding: 6px 8px; box-sizing: border-box;
+  color: var(--text); background: var(--bg);
+  border: 1px solid var(--border); border-radius: 4px; font-size: 13px;
+}
+.team-worker-list {
+  max-height: 180px; overflow: auto; padding: 4px 8px;
+  border: 1px solid var(--border); border-radius: 4px; background: var(--bg);
+}
+.team-worker-list label { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 12px; color: var(--text); cursor: pointer; }
+.team-worker-list label small { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-worker-list .team-worker-empty { padding: 4px 0; font-size: 12px; color: var(--text-dim); }
+#team-modal .modal-actions { margin-top: 16px; }
 #auto-team-status, #auto-team-activity { font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 #auto-team-status:not(:empty), #auto-team-roster { margin-top: 6px; white-space: pre-line; }
 #auto-team-activity { max-height: 32vh; overflow: auto; }

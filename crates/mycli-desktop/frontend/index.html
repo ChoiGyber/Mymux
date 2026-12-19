@@ -21,7 +21,7 @@
       <!-- Hidden until the mobile gateway is finished (issue #50): its commands are
            not in the app manifest yet, so the dialog can only show errors. -->
       <button id="btn-mobile" type="button" title="모바일 연결 설정" style="display:none">📱 Mobile</button>
-      <button id="btn-toggle-browser" title="Show / hide the browser tab">🌐</button>
+      <button id="btn-toggle-browser" title="Show / hide the browser tab" style="display:none">🌐</button>
       <button id="btn-font-dec" title="Smaller text (Ctrl -)">A<sup>&#8722;</sup></button>
       <button id="btn-font-inc" title="Larger text (Ctrl +)">A<sup>+</sup></button>
       <label class="toolbar-font-picker" for="terminal-font" title="터미널 글꼴 선택 — 모든 세션에 즉시 적용">
@@ -209,8 +209,7 @@
           <span id="commands-drag-handle" title="Drag to move Commands panel">Saved Commands</span>
           <div id="commands-header-actions">
             <button id="btn-dock-commands" class="commands-dock-button hidden" type="button" title="Dock Commands panel">↙</button>
-            <button id="btn-create-team" type="button" title="Create a named multi-harness team">Team +</button>
-          <button id="btn-add" title="Add command">+</button>
+            <button id="btn-add" title="Add command">+</button>
           </div>
         </div>
         <div class="search-wrap">
@@ -222,7 +221,20 @@
           <label class="cmd-suggest-toggle" title="Off: the saved commands below are left out of the autocomplete popup (the list here stays clickable)"><input type="checkbox" id="cmd-saved-toggle" /> 📌 Saved command suggestions</label>
         </div>
         <div id="auto-team">
-          <button id="btn-auto-team" class="harness-team-run" type="button" title="현재 작업 폴더에서 AI 협업 세션 열기">협업 세션 열기</button>
+          <div class="auto-team-title">AI 팀 세션</div>
+          <button id="btn-auto-team" class="harness-team-run" type="button" title="선택한 터미널의 폴더에서 Claude Code 리더와 작업자로 팀 세션을 엽니다">▶ 팀 세션 열기</button>
+          <details id="auto-team-help">
+            <summary>사용 방법</summary>
+            <ol>
+              <li>작업할 프로젝트 폴더에 있는 <b>로컬 터미널</b>을 먼저 클릭해 선택합니다.</li>
+              <li><b>팀 세션 열기</b>를 누르면 새 탭에 Claude Code 리더 터미널이 열립니다. 작업자는 Claude Code 의 Opus·Sonnet·Haiku 모델과, 설치되어 있으면 Codex·OpenCode 까지 자동으로 붙습니다.</li>
+              <li>리더 터미널에 평소처럼 요청을 입력합니다. 리더가 일을 나눠 작업자에게 맡기고, 결과를 모아 검토한 뒤 보고합니다.</li>
+              <li>작업자별 진행 상태와 결과는 이 칸 아래에 표시됩니다.</li>
+            </ol>
+            <p>필요한 것: PATH 에서 실행되는 <code>node</code> 와 <code>claude</code>. <code>codex</code>·<code>opencode</code> 는 있으면 작업자로 추가됩니다.</p>
+            <p>작업자 모델을 직접 고르려면 <code>claude --model fable</code> 처럼 모델을 지정한 명령을 저장한 뒤, 아래 <b>저장한 명령으로 팀 만들기</b>로 팀을 구성합니다. 만든 팀은 이름 버튼으로 다시 실행합니다.</p>
+          </details>
+          <button id="btn-create-team" class="auto-team-secondary" type="button" title="저장한 명령을 골라 이름 붙은 팀을 만듭니다">＋ 저장한 명령으로 팀 만들기</button>
           <div id="auto-team-status" role="status"></div>
           <div id="auto-team-activity" hidden>
             <div id="auto-team-roster"></div>
@@ -522,6 +534,25 @@
       <div class="modal-actions">
         <button id="newfolder-cancel" class="secondary">Cancel</button>
         <button id="newfolder-confirm">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Named team from saved commands (replaces two window.prompt dialogs) -->
+  <div id="team-modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="team-modal-title">
+    <div class="modal-box">
+      <h2 id="team-modal-title">저장한 명령으로 팀 만들기</h2>
+      <p>리더 명령 하나(Claude Code)와 작업자 명령을 하나 이상 고릅니다. 작업자는 모델을 지정한 Claude Code 명령(예: <code>claude --model sonnet</code>)이나 Codex 명령입니다. 팀을 실행하면 리더가 작업자에게 일을 나눠 맡깁니다.</p>
+      <label class="team-modal-label" for="team-name">팀 이름</label>
+      <input type="text" id="team-name" placeholder="예: Mymux 팀" spellcheck="false" autocomplete="off" />
+      <label class="team-modal-label" for="team-lead">리더 (Claude Code)</label>
+      <select id="team-lead"></select>
+      <div class="team-modal-label">작업자 (Claude Code 모델 · Codex)</div>
+      <div id="team-workers" class="team-worker-list"></div>
+      <p id="team-error" class="hidden" style="color: var(--danger, #e5534b); margin: 8px 0 0;"></p>
+      <div class="modal-actions">
+        <button id="team-cancel" class="secondary" type="button">취소</button>
+        <button id="team-confirm" type="button">팀 저장</button>
       </div>
     </div>
   </div>
