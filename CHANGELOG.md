@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.3.18 - 2026-12-20
+
+### Added
+
+- Team workers can be Claude Code on different models. An AI team session now offers Claude Opus, Sonnet and Haiku workers next to Codex and OpenCode, and a named team can use any saved `claude --model <id>` command as a worker.
+
+### Fixed
+
+- Claude Code workers can now edit files in the project. Before, every file write was refused, so a Claude worker could not change anything.
+- A collapsed Sessions panel keeps a narrow strip on the right with its expand button, instead of disappearing.
+- The Commands panel header no longer overlaps: team actions moved into a new "AI 팀 세션" section with a short guide on how to use it.
+- Creating a named team uses a form to pick the lead and workers from saved commands, instead of two text prompts.
+
+### Changed
+
+- The in-app browser is hidden. Links from terminals and the file viewer open in your default browser.
+
 ## v0.3.17 - 2026-12-15
 
 ### Added
