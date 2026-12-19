@@ -2160,11 +2160,19 @@ mod tests {
     }
 
     fn unique_test_dir() -> PathBuf {
+        // The clock alone is not unique: macOS reports microseconds, so two
+        // tests running in parallel could get the same directory and delete
+        // or count each other's files. The counter keeps every call distinct.
+        static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let sequence = SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        std::env::temp_dir().join(format!("mymux-sftp-e2e-{}-{nonce}", std::process::id()))
+        std::env::temp_dir().join(format!(
+            "mymux-sftp-e2e-{}-{nonce}-{sequence}",
+            std::process::id()
+        ))
     }
 
     #[tokio::test(flavor = "multi_thread")]
