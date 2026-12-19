@@ -23,6 +23,12 @@ try {
   for (let i = 0; i < 40 && !target; i++) { try { target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === "page"); } catch {} if (!target) await sleep(150); }
   h = await boot(dir, { query: "?echo=off" });
   const { ev, send } = h;
+  // The in-app browser can be switched off in app.js (BROWSER_FEATURE); there
+  // is then no browser view to click through, so this check does not apply.
+  if (await ev('typeof BROWSER_FEATURE !== "undefined" && !BROWSER_FEATURE')) {
+    console.log(JSON.stringify({ label, skipped: "in-app browser is disabled (BROWSER_FEATURE = false)" }));
+    throw Object.assign(new Error("skip"), { skip: true });
+  }
   await ev(`(() => {
     const status = { running: true, port: ${port}, endpoint: "http://127.0.0.1:${port}", browser: "chrome" };
     const pages = [{ wsUrl: ${JSON.stringify(target.webSocketDebuggerUrl)}, targetId: ${JSON.stringify(target.id)}, url: ${JSON.stringify(target.url)}, title: "t" }];
@@ -59,7 +65,9 @@ try {
   R.errors = h.errors.slice(0, 2).map((e) => e.slice(0, 120));
   console.log(JSON.stringify(R));
   if (!R.attached || R.clicks.some((c) => typeof c.pictureUpdatedMs !== "number")) code = 1;
-} catch (e) { console.error("HARNESS ERROR:", e.message); code = 2; }
+} catch (e) {
+  if (!e.skip) { console.error("HARNESS ERROR:", e.message); code = 2; }
+}
 finally {
   try { h?.close(); } catch {}
   try { execFileSync("taskkill", ["/PID", String(chrome.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
