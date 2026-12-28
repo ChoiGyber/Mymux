@@ -1,0 +1,28 @@
+name: Isolated Mymux upgrade validation
+run-name: Mymux v0.3.18 to v0.3.19 upgrade validation
+
+on:
+  push:
+    branches: [verify/v0.3.19-upgrade]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  upgrade:
+    name: Upgrade (${{ matrix.platform }})
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Upgrade v0.3.18 to v0.3.19 with release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/validate-release-upgrade.mjs
