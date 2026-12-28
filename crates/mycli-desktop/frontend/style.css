@@ -97,6 +97,8 @@ header h1 .byline {
   color: var(--text-dim);
   margin-left: 3px;
 }
+#toolbar [data-tauri-drag-region] { user-select: none; }
+#toolbar[data-tauri-drag-region] { -webkit-app-region: no-drag; }
 #toolbar-actions {
   display: flex;
   align-items: center;
@@ -177,7 +179,7 @@ header h1 .byline {
 @keyframes usageResetPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 #usage-global .usage-div { opacity: 0.3; }
 #usage-global .usage-age { opacity: 0.5; font-size: 0.85em; margin-left: 2px; font-style: italic; }
-#toolbar-actions button {
+#toolbar-actions button, #toolbar-end button {
   /* One fixed height for every toolbar button: text glyphs, <sup> markers and
      SVG icons all produce different natural line boxes, so without this the
      bell (SVG) button renders shorter than its neighbours. */
@@ -201,6 +203,37 @@ header h1 .byline {
 /* Larger microphone glyph so the voice-input button reads clearly. The 26px
    button height is unchanged, so it stays aligned with its neighbours. */
 #toolbar-actions #btn-voice-input { font-size: 18px; line-height: 1; padding: 4px 8px; }
+
+#toolbar-end, #window-controls {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+#toolbar-end { margin-left: 6px; -webkit-app-region: no-drag; }
+#window-controls {
+  position: relative;
+  z-index: 3001;
+  border-left: 1px solid var(--border);
+  padding-left: 6px;
+  gap: 2px;
+}
+#window-controls button {
+  width: 32px;
+  padding: 0;
+  border-color: transparent;
+}
+#window-controls svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+#window-maximize .restore-icon,
+#window-maximize.maximized .maximize-icon { display: none; }
+#window-maximize.maximized .restore-icon { display: block; }
+#window-controls #window-close:hover { background: #c42b1c; color: #fff; border-color: transparent; }
 
 /* Alias badge on saved commands (Commands panel + autocomplete popup) */
 .cmd-alias {
@@ -309,7 +342,7 @@ header h1 .byline {
 
 /* Star on SSH session rows (saves the connection as a favorite). */
 .session-fav:hover { color: var(--accent); }
-#toolbar-actions button:hover {
+#toolbar-actions button:hover, #toolbar-end button:hover {
   background: var(--accent);
   color: #fff;
   border-color: var(--accent);
@@ -2810,6 +2843,34 @@ body.sessions-dock-target #session-panel { outline: 2px solid var(--accent); out
   font-size: 10px;
   opacity: 0.65;
 }
+.session-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin-top: 4px;
+}
+.session-footer-actions button {
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 11px;
+  padding: 3px 2px;
+  cursor: pointer;
+  text-align: left;
+}
+.session-footer-actions button:hover:not(:disabled) {
+  color: var(--text);
+  text-decoration: underline;
+}
+.session-footer-actions button:disabled { cursor: default; }
+#update-check-status {
+  margin: 4px 2px 1px;
+  color: var(--text);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+#update-check-status:empty { margin: 0; }
 .session-group {
   font-size: 10px;
   text-transform: uppercase;
@@ -3663,7 +3724,6 @@ html[data-theme="light"] .xterm-viewport::-webkit-scrollbar-thumb:hover { backgr
 #btn-theme { order: 103; }
 #default-shell { order: 104; }
 #btn-new-terminal { order: 105; }
-#btn-ssh { order: 106; }
 
 /* Browser: the page and one navigation row; advanced controls open on demand. */
 #browser-panel { padding: 0; gap: 0; min-height: 0; overflow: hidden; }

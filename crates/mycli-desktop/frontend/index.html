@@ -40,7 +40,7 @@
       <button id="btn-equal-width" aria-label="Equalize widths / 가로 분할 너비 동일하게" title="Equalize widths in horizontal splits / 가로 분할 너비 동일하게"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="5" height="14" rx="1"/><rect x="10" y="5" width="5" height="14" rx="1"/><rect x="17" y="5" width="4" height="14" rx="1"/></svg></button>
       <button id="btn-equal-height" aria-label="Equalize heights / 세로 분할 높이 동일하게" title="Equalize heights in vertical splits / 세로 분할 높이 동일하게"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="5" rx="1"/><rect x="5" y="10" width="14" height="5" rx="1"/><rect x="5" y="17" width="14" height="4" rx="1"/></svg></button>
       <button id="btn-broadcast" title="Broadcast typing to every pane in this tab (Ctrl+Shift+B)">&#8649;</button>
-      <button id="btn-shortcuts" title="Keyboard shortcuts / 단축키 안내">&#9000; Keys</button>
+      <button id="btn-shortcuts" class="hidden" title="Keyboard shortcuts / 단축키 안내">&#9000; Keys</button>
       <span id="accent-swatches" title="Accent color">
         <button class="accent-swatch" data-accent="blue" title="Blue" style="background:#0f9ef0"></button>
         <button class="accent-swatch" data-accent="violet" title="Violet" style="background:#8b5cf6"></button>
@@ -52,9 +52,22 @@
         <option value="bash">Git Bash</option>
         <option value="cmd">CMD</option>
       </select>
-      <button id="btn-show-sessions" type="button" title="Hide the Sessions panel" aria-pressed="true">Sessions</button>
       <button id="btn-new-terminal" title="New terminal">+ Terminal</button>
+    </div>
+    <div id="toolbar-end">
       <button id="btn-ssh" title="New SSH connection (works with sessions open)">+ SSH</button>
+      <div id="window-controls" class="hidden" role="group" aria-label="Window controls">
+        <button id="window-minimize" type="button" title="Minimize" aria-label="Minimize">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10"/></svg>
+        </button>
+        <button id="window-maximize" type="button" title="Maximize" aria-label="Maximize">
+          <svg class="maximize-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9"/></svg>
+          <svg class="restore-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4V2.5h7.5V10H12"/><rect x="3.5" y="5.5" width="7.5" height="7.5"/></svg>
+        </button>
+        <button id="window-close" type="button" title="Close" aria-label="Close">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
     </div>
   </header>
 
@@ -436,6 +449,12 @@
           <span>Github - Mymux</span>
           <span id="app-version"></span>
         </button>
+        <div class="session-footer-actions">
+          <button id="btn-check-update" type="button">Check for updates</button>
+          <button id="btn-report-issue" type="button" title="Open a public issue draft with the app version and operating system">Report issue</button>
+          <button id="btn-report-security" type="button" title="Report a security vulnerability privately on GitHub">Private security report</button>
+        </div>
+        <p id="update-check-status" role="status"></p>
       </div>
     </aside>
   </div>

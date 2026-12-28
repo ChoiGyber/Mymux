@@ -374,6 +374,11 @@ fn main() {
                 use tauri::{Manager, WindowEvent};
                 use tauri_plugin_window_state::AppHandleExt;
                 if let Some(win) = _app.get_webview_window("main") {
+                    #[cfg(target_os = "windows")]
+                    if let Err(error) = win.set_decorations(false) {
+                        eprintln!("Could not hide the main window title bar: {error}");
+                    }
+
                     // Clamp only when there is no saved state to restore.
                     // This probes for the file rather than asking the plugin,
                     // so a present-but-unusable state file (corrupt, or holding

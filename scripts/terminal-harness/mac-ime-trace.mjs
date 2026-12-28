@@ -8,6 +8,8 @@
 //   2. A composed syllable or plain ASCII writes nothing, and ASCII that is in
 //      the record anyway is masked (it may be a password).
 //   3. Without a Mac user agent nothing is recorded (Windows untouched).
+//   4. A raw Hangul keypress rebinds the focused terminal once without adding
+//      focus-report escape sequences to the application’s input.
 import { boot, sleep } from "./harness.mjs";
 
 const [dir, label] = [process.argv[2], process.argv[3] || "run"];
@@ -56,9 +58,22 @@ const ready = async (ev) => {
     await ev(`window.dispatchEvent(new FocusEvent("focus"))`);
     await ev(`window.__stubEmit("mymux-mac-focus", "focused=true at once: mainIsKey=true firstResponder=WryWebView keyWindow=TaoWindow (main)")`);
     await sleep(20);
+    await ev(`(async () => {
+      const term = terminals.get(focusedPaneId).term;
+      await new Promise(resolve => term.write("\\x1b[?1004h", resolve));
+      window.__recoveryFocus = [];
+      for (const type of ["blur", "focus"]) {
+        term.textarea.addEventListener(type, () => window.__recoveryFocus.push(type));
+      }
+      window.__ptyWrites.length = 0;
+    })()`);
     await ev(KEY("ㅎ", 71));
     await ev(KEY("ㅏ", 75));
     await sleep(1900);
+    const recoveryFocus = await ev(`window.__recoveryFocus.slice()`);
+    const recoveryInput = await ev(`window.__ptyWrites.map(w => w.data).join("")`);
+    check("raw-jamo-rebinds-once-without-focus-bytes",
+      recoveryFocus.join(",") === "blur,focus" && recoveryInput === "ㅎㅏ", { recoveryFocus, recoveryInput });
     const w = await ev(`window.__written`);
     const log = (w[0] && w[0].content) || "";
     const at = (s) => log.indexOf(s);
@@ -164,6 +179,23 @@ const ready = async (ev) => {
       return kept;
     })()`);
     check("source-change-preserves-other-input-focus", keptField, {});
+    const recoveryKeepsOtherField = await ev(`(async () => {
+      const ti = terminals.get(focusedPaneId);
+      const ta = ti.term.textarea;
+      ta.focus();
+      delete ti.macImeRecoveredAt;
+      const count = window.__recoveryFocus.length;
+      ${KEY("ㅎ", 71)};
+      const scheduled = ti.macImeRecoveryTimer != null;
+      const field = document.createElement("input");
+      document.body.append(field);
+      field.focus();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      const kept = document.activeElement === field && window.__recoveryFocus.length === count + 1;
+      field.remove();
+      return scheduled && kept;
+    })()`);
+    check("raw-jamo-rebind-preserves-other-input-focus", recoveryKeepsOtherField, {});
     if (h.errors.length) fail("page-errors", h.errors.slice(0, 3));
   } catch (e) {
     fail("harness-mac", String(e));

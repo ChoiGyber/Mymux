@@ -81,7 +81,7 @@ let modalOverlay, modalTitle, form, inputName, inputCommand, inputDesc, btnCance
 let terminalTabs, terminalContainer, terminalWelcome;
 let sshInput, sshPort, sshPassword, sshKeyfile, btnSshConnect;
 let toastEl, acPopup, acList;
-let sessionPanel, sessionListEl, btnToggleSessions, btnShowSessions, btnDetachSessions, btnSplitH, btnSplitV, btnEqualWidth, btnEqualHeight;
+let sessionPanel, sessionListEl, btnToggleSessions, btnDetachSessions, btnSplitH, btnSplitV, btnEqualWidth, btnEqualHeight;
 let sessionsWindowOpen = false;
 let sessionsWindowOpening = false;
 let sessionsWindowSnapshotTimer = null;
@@ -273,7 +273,6 @@ window.addEventListener("DOMContentLoaded", async () => {
   sessionPanel = document.getElementById("session-panel");
   sessionListEl = document.getElementById("session-list");
   btnToggleSessions = document.getElementById("btn-toggle-sessions");
-  btnShowSessions = document.getElementById("btn-show-sessions");
   btnDetachSessions = document.getElementById("btn-detach-sessions");
   btnSplitH = document.getElementById("btn-split-h");
   btnSplitV = document.getElementById("btn-split-v");
@@ -285,6 +284,7 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   // Apply saved theme/accent before anything renders
   initTheme();
+  setupWindowControls().catch((error) => console.warn("Window controls setup failed", error));
 
   try {
     await loadCommands();
@@ -981,7 +981,6 @@ async function setupListeners() {
 
   btnToggleSidebar.addEventListener("click", () => { sidebar.classList.toggle("collapsed"); persistPanelState(); updatePanelToggleIcons(); });
   btnToggleSessions.addEventListener("click", toggleSessionPanel);
-  btnShowSessions?.addEventListener("click", toggleSessionPanel);
   btnDetachSessions?.addEventListener("click", () => openSessionsWindow());
 
   // 🔔 Task-done flash settings modal (where the completion pulse shows).
@@ -1154,11 +1153,22 @@ async function setupListeners() {
   }
 
   // GitHub shortcut (session panel footer) → open the repo in the OS default browser.
-  const btnGithub = document.getElementById("btn-github");
-  if (btnGithub) {
-    btnGithub.addEventListener("click", () =>
-      invoke("open_external", { path: "https://github.com/ChoiGyber/Mymux" }).catch((e) => toast(String(e), true)));
-  }
+  const repositoryUrl = "https://github.com/ChoiGyber/Mymux";
+  const openGitHub = async (url) => {
+    try { await invoke("open_external", { path: String(url) }); }
+    catch { toast("Could not open GitHub in the browser.", true); }
+  };
+  document.getElementById("btn-github")?.addEventListener("click", () => openGitHub(repositoryUrl));
+  document.getElementById("btn-report-issue")?.addEventListener("click", async () => {
+    const url = new URL(`${repositoryUrl}/issues/new`);
+    const os = IS_WINDOWS ? "Windows" : IS_MAC ? "macOS" : "Linux";
+    let version = "Unknown";
+    try { version = await window.__TAURI__.app.getVersion(); } catch {}
+    url.searchParams.set("body", `Mymux version: ${version}\nOperating system: ${os}\n\n`);
+    await openGitHub(url);
+  });
+  document.getElementById("btn-report-security")?.addEventListener("click", () =>
+    openGitHub(`${repositoryUrl}/security/advisories/new`));
   // Current app version tag inside the GitHub button.
   const versionEl = document.getElementById("app-version");
   if (versionEl && window.__TAURI__.app && window.__TAURI__.app.getVersion) {
@@ -2776,13 +2786,11 @@ async function toggleSessionPanel() {
 function updatePanelToggleIcons() {
   const sb = document.getElementById("btn-toggle-sidebar");
   const sp = document.getElementById("btn-toggle-sessions");
-  const sessionsTop = document.getElementById("btn-show-sessions");
   if (sb) sb.title = sidebar.classList.contains("collapsed") ? "Expand sidebar" : "Collapse sidebar";
-  if (sp) sp.title = sessionPanel.classList.contains("collapsed") ? "Expand session panel" : "Collapse session panel";
-  if (sessionsTop) {
-    const visible = !sessionPanel.classList.contains("collapsed") && !sessionPanel.classList.contains("sessions-detached");
-    sessionsTop.title = visible ? "Hide the Sessions panel" : "Show the Sessions panel";
-    sessionsTop.setAttribute("aria-pressed", String(visible));
+  if (sp) {
+    const expanded = !sessionPanel.classList.contains("collapsed");
+    sp.title = expanded ? "Collapse session panel" : "Expand session panel";
+    sp.setAttribute("aria-expanded", String(expanded));
   }
 }
 
@@ -4099,6 +4107,16 @@ async function createPane(parentEl, shell, args, cwd, sessionKey = null, autoTea
     if (IS_MAC) {
       const ta = term.textarea;
       const ti = terminals.get(id);
+      // A plain Hangul key event can bypass WebKit's input method. Catch both
+      // paths before xterm consumes the event, since it may use either one.
+      const detectRawHangulKey = (e) => {
+        if (e.target !== ta || e.isComposing || e.keyCode === 229 ||
+            e.metaKey || e.ctrlKey || e.altKey) return;
+        const key = e.key?.length === 1 ? e.key : String.fromCharCode(e.charCode);
+        if (MAC_JAMO_RE.test(key)) scheduleMacImeRecovery(ti);
+      };
+      paneEl.addEventListener("keydown", detectRawHangulKey, true);
+      paneEl.addEventListener("keypress", detectRawHangulKey, true);
       let liveLen = 0; // chars of the in-progress syllable already sent to the PTY
       const feed = (data) => {
         if (!data) return;
@@ -4524,6 +4542,7 @@ function imeTrace(ti, tag, detail) {
 // ~/.mycli/ime-incidents.log. Nothing here changes what is typed.
 const MAC_IME_TRACE_LEN = 150; // about 25 keystrokes
 const MAC_JAMO_RE = /[ㄱ-ㆎ]/; // Hangul compatibility jamo
+const MAC_IME_RECOVERY_COOLDOWN_MS = 2000;
 const MAC_IME_INCIDENT_GAP_MS = 30000;
 const MAC_IME_INCIDENT_DELAY_MS = 1500; // let the record catch the keystrokes that follow
 const imeWindowTrace = [];
@@ -4545,11 +4564,11 @@ function imeWindowNote(tag, detail) {
 function refreshMacTerminalInputSource() {
   const ti = terminals.get(focusedPaneId);
   const ta = ti?.term.textarea;
-  if (!ta || document.activeElement !== ta || !document.hasFocus()) return;
+  if (!ta || document.activeElement !== ta || !document.hasFocus()) return false;
   // xterm clears the textarea on blur. Its deferred compositionend handler
   // may still need the final syllable even after the DOM composition ended.
   if (ti.macImeSeedPending || ti.macImeDiffTimer || ti.imeComposing ||
-      ti.term._core?._compositionHelper?._isSendingComposition) return;
+      ti.term._core?._compositionHelper?._isSendingComposition) return false;
   ti.restoringTerminalFocus = true;
   try {
     ta.blur();
@@ -4557,6 +4576,22 @@ function refreshMacTerminalInputSource() {
   } finally {
     ti.restoringTerminalFocus = false;
   }
+  return true;
+}
+
+function scheduleMacImeRecovery(ti) {
+  if (ti.imeComposing || ti.macImeRecoveryTimer ||
+      performance.now() - (ti.macImeRecoveredAt ?? -Infinity) < MAC_IME_RECOVERY_COOLDOWN_MS) return;
+  // Let the original keystroke finish before rebinding its editor. If it
+  // started a composition or the user changed panes in the meantime, leave
+  // focus alone. The typed jamo still goes through the usual terminal path.
+  ti.macImeRecoveryTimer = setTimeout(() => {
+    ti.macImeRecoveryTimer = null;
+    if (ti === terminals.get(focusedPaneId) && refreshMacTerminalInputSource()) {
+      ti.macImeRecoveredAt = performance.now();
+      imeTrace(ti, "fix:rebind");
+    }
+  }, 0);
 }
 
 function startMacImeTrace() {
@@ -9728,6 +9763,36 @@ function setClosePref(v) {
 
 let closeAppWindow = null;
 
+async function setupWindowControls(win = window.__TAURI__?.window?.getCurrentWindow?.()) {
+  if (!IS_WINDOWS || !win?.isDecorated || (await win.isDecorated()) !== false) return;
+
+  const controls = document.getElementById("window-controls");
+  const maximize = document.getElementById("window-maximize");
+  const refreshMaximize = async () => {
+    const maximized = await win.isMaximized();
+    maximize.classList.toggle("maximized", maximized);
+    maximize.title = maximized ? "Restore" : "Maximize";
+    maximize.setAttribute("aria-label", maximize.title);
+  };
+  const reportError = (error) => console.warn("Window control failed", error);
+  document.getElementById("window-minimize").addEventListener("click", () => win.minimize().catch(reportError));
+  maximize.addEventListener("click", () => win.toggleMaximize().then(refreshMaximize).catch(reportError));
+  document.getElementById("window-close").addEventListener("click", () => win.close().catch(reportError));
+
+  const toolbar = document.getElementById("toolbar");
+  toolbar.setAttribute("data-tauri-drag-region", "");
+  toolbar.querySelector("h1").setAttribute("data-tauri-drag-region", "deep");
+  document.getElementById("toolbar-actions").setAttribute("data-tauri-drag-region", "");
+  controls.classList.remove("hidden");
+
+  let resizeTimer;
+  await win.onResized(() => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => refreshMaximize().catch(reportError), 100);
+  });
+  await refreshMaximize();
+}
+
 async function setupCloseHandler() {
   try {
     const winApi = window.__TAURI__ && window.__TAURI__.window;
@@ -13278,104 +13343,119 @@ function posixCdTarget(rawPath, baseCwd, home) {
   return "/" + parts.join("/");
 }
 
-// ── Auto-update: reveal the "Update" button when a newer release exists ──
-window.addEventListener("DOMContentLoaded", () => {
-  let started = false;
-  const start = async () => {
-    if (started) return;
-    started = true;
+// ── Check for updates on startup and on request ──
+window.addEventListener("DOMContentLoaded", async () => {
 
-    // Wait for the Tauri IPC bridge.
-    while (!window.__TAURI__ || !window.__TAURI__.core) {
-      await new Promise((r) => setTimeout(r, 100));
+  // Wait for the Tauri IPC bridge.
+  while (!window.__TAURI__ || !window.__TAURI__.core) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const inv = window.__TAURI__.core.invoke;
+  const btn = document.getElementById("btn-update");
+  if (!btn) return;
+  const btnCheck = document.getElementById("btn-check-update");
+  const status = document.getElementById("update-check-status");
+  const versionEl = document.getElementById("update-modal-version");
+  const notesEl = document.getElementById("update-modal-notes");
+  let available = null;
+  let checkInFlight = null;
+  const showUpdate = (updateInfo) => {
+    const version = typeof updateInfo === "string" ? updateInfo : updateInfo?.version;
+    available = version ? {
+      version,
+      body: updateInfo?.body || "세션 레이아웃과 안정성 개선, 사용성 업데이트가 포함되어 있습니다.",
+    } : null;
+    btn.classList.toggle("hidden", !available);
+    if (!available) return;
+    if (versionEl) versionEl.textContent = `새 버전: v${version}`;
+    if (notesEl) notesEl.textContent = available.body;
+    btn.title = `New version ${version} — click to update`;
+  };
+  const check = async (manual = false) => {
+    if (manual) {
+      btnCheck.disabled = true;
+      status.textContent = "Checking for updates…";
     }
-    const inv = window.__TAURI__.core.invoke;
-    const btn = document.getElementById("btn-update");
-    if (!btn) return;
-
-    let updateInfo = null;
     try {
-      updateInfo = await inv("update_check");
+      checkInFlight ??= inv("update_check").then(showUpdate).finally(() => { checkInFlight = null; });
+      await checkInFlight;
+      if (manual) {
+        status.textContent = available ? `Update v${available.version} is available.` : "Mymux is up to date.";
+        if (available) btn.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
     } catch (err) {
-      // Network/endpoint errors are non-fatal — just stay hidden.
-      console.warn("update_check failed:", err);
+      if (manual) status.textContent = "Could not check for updates. Try again.";
+      else console.warn("update_check failed:", err);
+    } finally {
+      if (manual) btnCheck.disabled = btn.disabled;
+    }
+  };
+  btnCheck?.addEventListener("click", () => check(true));
+
+  const runInstall = async () => {
+    if (btn.disabled || !available) return;
+    btn.disabled = true;
+    if (btnCheck) btnCheck.disabled = true;
+    const original = btn.textContent;
+    btn.textContent = "Updating…";
+    try {
+      // Remember what this update ships so the relaunched (new) version can
+      // show the release notes in the post-update "수정사항" modal.
+      try {
+        localStorage.setItem("mymuxPendingUpdateNotes", JSON.stringify(available));
+      } catch {}
+      // Downloads, installs, and relaunches into the new version.
+      await inv("update_install");
+      // Normal return means the updater no longer found a newer version.
+      showUpdate(null);
+      if (status) status.textContent = "Mymux is up to date.";
+    } catch (err) {
+      if (typeof toast === "function") toast("Update failed: " + err, true);
+      else console.error("update_install failed:", err);
+    } finally {
+      try { localStorage.removeItem("mymuxPendingUpdateNotes"); } catch {}
+      btn.disabled = false;
+      btn.textContent = original;
+      if (btnCheck) btnCheck.disabled = !!checkInFlight;
+    }
+  };
+
+  const modal = document.getElementById("update-modal");
+  const modalOk = document.getElementById("update-modal-ok");
+  const modalCancel = document.getElementById("update-modal-cancel");
+  const modalClose = document.getElementById("update-modal-close");
+  const closeUpdateModal = () => {
+    if (modal) modal.classList.add("hidden");
+    // Restore the native browser overlay only if we're still on the browser view.
+    if (browserTabActive && browserMode === "native") showBrowserStart("external");
+  };
+  if (modalOk) modalOk.addEventListener("click", () => { closeUpdateModal(); runInstall(); });
+  if (modalCancel) modalCancel.addEventListener("click", closeUpdateModal);
+  if (modalClose) modalClose.addEventListener("click", closeUpdateModal);
+  if (modal) {
+    modal.addEventListener("click", (e) => { if (e.target === modal) closeUpdateModal(); });
+    modal.addEventListener("keydown", (e) => { if (e.key === "Escape") closeUpdateModal(); });
+  }
+
+  btn.addEventListener("click", () => {
+    if (btn.disabled || !available) return;
+    // With open sessions, confirm first — updating closes every session.
+    if (modal) {
+      const warning = modal.querySelector(".update-session-warning");
+      if (warning) {
+        warning.textContent = terminals.size > 0
+          ? "업데이트를 진행하면 열려 있는 모든 세션(창)이 닫히고 앱이 재시작됩니다. 계속하시겠습니까?"
+          : "업데이트를 진행하면 앱이 재시작됩니다. 계속하시겠습니까?";
+      }
+      // The native browser overlay floats above all HTML; hide it so the modal shows.
+      // External browser windows cannot cover Mymux dialogs.
+      modal.classList.remove("hidden");
+      if (modalOk) modalOk.focus();
       return;
     }
-    if (!updateInfo) return; // already up to date
-
-    // Older backends return only a version string; newer ones may also return
-    // release notes from the updater manifest.
-    const newVersion = typeof updateInfo === "string" ? updateInfo : updateInfo.version;
-    const releaseNotes = typeof updateInfo === "object" && updateInfo.body
-      ? String(updateInfo.body)
-      : "세션 레이아웃과 안정성 개선, 사용성 업데이트가 포함되어 있습니다.";
-    const versionEl = document.getElementById("update-modal-version");
-    const notesEl = document.getElementById("update-modal-notes");
-    if (versionEl) versionEl.textContent = `새 버전: v${newVersion}`;
-    if (notesEl) notesEl.textContent = releaseNotes;
-
-    btn.title = `New version ${newVersion} — click to update`;
-    btn.classList.remove("hidden");
-
-    const runInstall = async () => {
-      if (btn.disabled) return;
-      btn.disabled = true;
-      const original = btn.textContent;
-      btn.textContent = "Updating…";
-      try {
-        // Remember what this update ships so the relaunched (new) version can
-        // show the release notes in the post-update "수정사항" modal.
-        try {
-          localStorage.setItem("mymuxPendingUpdateNotes",
-            JSON.stringify({ version: newVersion, body: releaseNotes }));
-        } catch {}
-        // Downloads, installs, and relaunches into the new version.
-        await inv("update_install");
-      } catch (err) {
-        btn.disabled = false;
-        btn.textContent = original;
-        if (typeof toast === "function") toast("Update failed: " + err, true);
-        else console.error("update_install failed:", err);
-      }
-    };
-
-    const modal = document.getElementById("update-modal");
-    const modalOk = document.getElementById("update-modal-ok");
-    const modalCancel = document.getElementById("update-modal-cancel");
-    const modalClose = document.getElementById("update-modal-close");
-    const closeUpdateModal = () => {
-      if (modal) modal.classList.add("hidden");
-      // Restore the native browser overlay only if we're still on the browser view.
-      if (browserTabActive && browserMode === "native") showBrowserStart("external");
-    };
-    if (modalOk) modalOk.addEventListener("click", () => { closeUpdateModal(); runInstall(); });
-    if (modalCancel) modalCancel.addEventListener("click", closeUpdateModal);
-    if (modalClose) modalClose.addEventListener("click", closeUpdateModal);
-    if (modal) {
-      modal.addEventListener("click", (e) => { if (e.target === modal) closeUpdateModal(); });
-      modal.addEventListener("keydown", (e) => { if (e.key === "Escape") closeUpdateModal(); });
-    }
-
-    btn.addEventListener("click", () => {
-      if (btn.disabled) return;
-      // With open sessions, confirm first — updating closes every session.
-      if (modal) {
-        const warning = modal.querySelector(".update-session-warning");
-        if (warning) {
-          warning.textContent = terminals.size > 0
-            ? "업데이트를 진행하면 열려 있는 모든 세션(창)이 닫히고 앱이 재시작됩니다. 계속하시겠습니까?"
-            : "업데이트를 진행하면 앱이 재시작됩니다. 계속하시겠습니까?";
-        }
-        // The native browser overlay floats above all HTML; hide it so the modal shows.
-        // External browser windows cannot cover Mymux dialogs.
-        modal.classList.remove("hidden");
-        if (modalOk) modalOk.focus();
-        return;
-      }
-      runInstall();
-    });
-  };
-  start();
+    runInstall();
+  });
+  await check();
 });
 
 // ── Startup guide: two side-by-side shells with install instructions ──

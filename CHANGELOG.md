@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.3.19 - 2026-12-28
+
+### Added
+
+- The Sessions footer can check for an update, open a GitHub issue draft with the app version and OS, or open GitHub private vulnerability reporting.
+
+### Changed
+
+- On Windows, Mymux uses its own toolbar as the title bar. Minimize, maximize or restore, and close are next to + SSH.
+- The Sessions and Keys toolbar buttons are hidden. The Sessions panel still opens and collapses using its own toggle.
+
+### Fixed
+
+- On macOS, Mymux attempts to recover the focused terminal when it detects a Hangul key delivered without composition. An active composition and focus in other fields are preserved.
+
 ## v0.3.18 - 2026-12-20
 
 ### Added
